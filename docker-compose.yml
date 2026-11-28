@@ -1,0 +1,342 @@
+# PepperTrap local demo stack.
+#
+# Default profile: detector, decoy and sender.
+# Monitoring profile: Prometheus, Alertmanager, Grafana, Loki and Grafana Alloy.
+# Demo profile: one-shot client that triggers a misuse alert.
+#
+# Run:
+#   python scripts/bootstrap_demo.py
+#   docker compose up -d --build
+#   docker compose --profile demo run --rm demo
+#   docker compose --profile monitoring up -d
+name: peppertrap
+
+services:
+  detector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PEPPERTRAP_IMAGE:-peppertrap}:${PEPPERTRAP_VERSION:-local}
+    env_file: .env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/detector.log
+      PEPPERTRAP_DETECTOR_API_HOST: 0.0.0.0
+      PEPPERTRAP_DETECTOR_METRICS_HOST: 0.0.0.0
+    command: ["python", "-m", "services.detector"]
+    volumes:
+      - detector-data:/data
+      - peppertrap-logs:/var/log/peppertrap
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8443:8443"
+      - "127.0.0.1:9100:9100"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    restart: unless-stopped
+
+  decoy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PEPPERTRAP_IMAGE:-peppertrap}:${PEPPERTRAP_VERSION:-local}
+    env_file: .env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/decoy.log
+      PEPPERTRAP_DECOY_HTTP_HOST: 0.0.0.0
+      PEPPERTRAP_DECOY_METRICS_HOST: 0.0.0.0
+    command: ["python", "-m", "services.decoy"]
+    volumes:
+      - decoy-data:/data
+      - peppertrap-logs:/var/log/peppertrap
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8080:8080"
+    expose:
+      - "9101"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    depends_on:
+      detector:
+        condition: service_healthy
+    restart: unless-stopped
+
+  sender:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PEPPERTRAP_IMAGE:-peppertrap}:${PEPPERTRAP_VERSION:-local}
+    env_file: .env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/sender.log
+    command: ["python", "-m", "services.sender"]
+    volumes:
+      - peppertrap-logs:/var/log/peppertrap
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      peppertrap:
+        ipv4_address: 172.28.0.10
+    depends_on:
+      detector:
+        condition: service_healthy
+      decoy:
+        condition: service_healthy
+    restart: unless-stopped
+
+  demo:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PEPPERTRAP_IMAGE:-peppertrap}:${PEPPERTRAP_VERSION:-local}
+    env_file: .env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/demo.log
+      PEPPERTRAP_DETECTOR_URL: https://detector:8443
+      PEPPERTRAP_DECOY_URL: http://decoy:8080
+    command: ["python", "-m", "scripts.demo", "--mode", "misuse"]
+    volumes:
+      - peppertrap-logs:/var/log/peppertrap
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      peppertrap:
+        ipv4_address: 172.28.0.20
+    depends_on:
+      detector:
+        condition: service_healthy
+      decoy:
+        condition: service_healthy
+    restart: "no"
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=14d
+      - --web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - peppertrap
+    depends_on:
+      - detector
+      - decoy
+      - alloy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  alertmanager:
+    profiles: ["monitoring"]
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  loki:
+    profiles: ["monitoring"]
+    image: grafana/loki:3.4.2
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:3100:3100"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3100/ready"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  alloy:
+    profiles: ["monitoring"]
+    image: grafana/alloy:v1.7.2
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - peppertrap-logs:/var/log/peppertrap:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/alloy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "12345"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:12345/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-peppertrap-local-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/grafana
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - peppertrap
+    depends_on:
+      - prometheus
+      - loki
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  alert-sink:
+    profiles: ["monitoring"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${PEPPERTRAP_IMAGE:-peppertrap}:${PEPPERTRAP_VERSION:-local}
+    environment:
+      PEPPERTRAP_LOG_LEVEL: INFO
+    command: ["python", "-m", "scripts.alert_sink"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "8080"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  detector-data:
+  decoy-data:
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  grafana-data:
+  peppertrap-logs:
+
+networks:
+  peppertrap:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

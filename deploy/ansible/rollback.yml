@@ -1,0 +1,30 @@
+---
+- name: Roll back PepperTrap
+  hosts: peppertrap
+  gather_facts: true
+  vars_files:
+    - vars/secrets.yml
+  vars:
+    peppertrap_skip_version_update: true
+    peppertrap_compose_profiles: "{{ ['monitoring'] if (peppertrap_monitoring_enabled | default(true) | bool) else [] }}"
+    peppertrap_monitoring_enabled: true
+  tasks:
+    - name: Require explicit approval
+      ansible.builtin.pause:
+        prompt: >-
+          Roll PepperTrap back to the previous version on {{ inventory_hostname }}.
+          Press Enter to continue or Ctrl+C to abort.
+      when: not (confirm_deploy | default(false) | bool)
+
+    - name: Read previous version
+      ansible.builtin.slurp:
+        src: "{{ peppertrap_previous_version_file }}"
+      register: peppertrap_previous_version_raw
+
+    - name: Set rollback version
+      ansible.builtin.set_fact:
+        peppertrap_version: "{{ peppertrap_previous_version_raw.content | b64decode | trim }}"
+
+    - name: Run deployment role
+      ansible.builtin.include_role:
+        name: peppertrap

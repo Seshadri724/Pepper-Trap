@@ -1,0 +1,4 @@
+---
+collections: []
+# PepperTrap uses only ansible.builtin modules.  Install ansible-core from
+# requirements-ansible.txt when validating locally.

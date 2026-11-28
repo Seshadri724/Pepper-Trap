@@ -1,0 +1,93 @@
+rule_files:
+  - ../rules/peppertrap.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'peppertrap_detector_alerts{kind="bait_misuse",severity="critical",status="active"}'
+        values: "0 1"
+      - series: 'peppertrap_detector_alerts{kind="bait_missing",severity="warning",status="active"}'
+        values: "1 1"
+      - series: 'peppertrap_detector_sender_last_heartbeat_timestamp_seconds'
+        values: "50 50 50 50 50 50"
+      - series: 'up{job="detector"}'
+        values: "1 1 0 0 0"
+      - series: 'loki_write_dropped_entries_total'
+        values: "0 0 1 1"
+      - series: 'up{job="alloy"}'
+        values: "1 1 1 1"
+      - series: 'peppertrap_decoy_queue_depth'
+        values: "150 150 150 150 150 150"
+      - series: 'peppertrap_decoy_queue_overflow_total'
+        values: "0 0 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PepperTrapBaitMisuse
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapBaitMisuse
+              kind: bait_misuse
+              severity: critical
+              status: active
+            exp_annotations:
+              summary: "Bait credential misuse detected"
+              description: "A bait credential was used outside an expected send. Investigate the source address and page views."
+      - eval_time: 1m
+        alertname: PepperTrapBaitMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapBaitMissing
+              kind: bait_missing
+              severity: warning
+              status: active
+            exp_annotations:
+              summary: "Expected bait login did not arrive"
+              description: "A send record expired without an expected login."
+      - eval_time: 5m
+        alertname: PepperTrapSenderHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapSenderHeartbeatStale
+              severity: warning
+            exp_annotations:
+              summary: "Sender heartbeat is stale"
+              description: "The sender has not contacted the detector for over three minutes."
+      - eval_time: 3m
+        alertname: PepperTrapServiceDown
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapServiceDown
+              job: detector
+              severity: critical
+            exp_annotations:
+              summary: "PepperTrap service is down"
+              description: "Prometheus cannot scrape detector."
+      - eval_time: 3m
+        alertname: PepperTrapLogShippingFailing
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapLogShippingFailing
+              severity: warning
+            exp_annotations:
+              summary: "Log shipping is failing"
+              description: "Grafana Alloy cannot ship PepperTrap logs to Loki."
+      - eval_time: 5m
+        alertname: PepperTrapQueueBacklog
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapQueueBacklog
+              severity: warning
+            exp_annotations:
+              summary: "Decoy event queue is backed up"
+              description: "The on-disk event queue has more than 100 events."
+      - eval_time: 2m
+        alertname: PepperTrapQueueOverflow
+        exp_alerts:
+          - exp_labels:
+              alertname: PepperTrapQueueOverflow
+              severity: critical
+            exp_annotations:
+              summary: "Decoy event queue overflowed"
+              description: "Events were discarded because the on-disk queue was full."

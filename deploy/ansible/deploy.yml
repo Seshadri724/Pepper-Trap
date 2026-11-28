@@ -1,0 +1,20 @@
+---
+- name: Deploy PepperTrap
+  hosts: peppertrap
+  gather_facts: true
+  vars_files:
+    - vars/secrets.yml
+  vars:
+    peppertrap_compose_profiles: "{{ ['monitoring'] if (peppertrap_monitoring_enabled | default(true) | bool) else [] }}"
+    peppertrap_monitoring_enabled: true
+  tasks:
+    - name: Require explicit approval
+      ansible.builtin.pause:
+        prompt: >-
+          Deploy PepperTrap {{ peppertrap_version }} to {{ inventory_hostname }}.
+          Press Enter to continue or Ctrl+C to abort.
+      when: not (confirm_deploy | default(false) | bool)
+
+    - name: Run deployment role
+      ansible.builtin.include_role:
+        name: peppertrap

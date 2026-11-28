@@ -1,0 +1,5 @@
+# Add expiring exceptions here only with a linked issue and an expiry date.
+# Example:
+# CVE-2025-12345 exp:2026-12-31
+#
+# Base-image or dependency exceptions must be reviewed before each release.

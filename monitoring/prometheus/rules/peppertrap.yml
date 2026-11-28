@@ -1,0 +1,80 @@
+groups:
+  - name: peppertrap
+    rules:
+      - alert: PepperTrapBaitMisuse
+        expr: peppertrap_detector_alerts{kind="bait_misuse",status="active"} > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Bait credential misuse detected"
+          description: "A bait credential was used outside an expected send. Investigate the source address and page views."
+
+      - alert: PepperTrapBaitMissing
+        expr: peppertrap_detector_alerts{kind="bait_missing",status="active"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Expected bait login did not arrive"
+          description: "A send record expired without an expected login."
+
+      - alert: PepperTrapSenderHeartbeatStale
+        expr: |
+          (time() - peppertrap_detector_sender_last_heartbeat_timestamp_seconds > 180)
+          and
+          (peppertrap_detector_sender_last_heartbeat_timestamp_seconds > 0)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sender heartbeat is stale"
+          description: "The sender has not contacted the detector for over three minutes."
+
+      - alert: PepperTrapSenderHeartbeatNeverSeen
+        expr: peppertrap_detector_sender_last_heartbeat_timestamp_seconds == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sender heartbeat has never been received"
+          description: "The detector has not received a sender heartbeat since startup."
+
+      - alert: PepperTrapServiceDown
+        expr: up{job=~"detector|decoy|alloy|alertmanager|prometheus|loki|grafana"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PepperTrap service is down"
+          description: "Prometheus cannot scrape {{ $labels.job }}."
+
+      - alert: PepperTrapLogShippingFailing
+        expr: |
+          increase(loki_write_dropped_entries_total[5m]) > 0
+          or
+          up{job="alloy"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Log shipping is failing"
+          description: "Grafana Alloy cannot ship PepperTrap logs to Loki."
+
+      - alert: PepperTrapQueueBacklog
+        expr: peppertrap_decoy_queue_depth > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Decoy event queue is backed up"
+          description: "The on-disk event queue has more than 100 events."
+
+      - alert: PepperTrapQueueOverflow
+        expr: increase(peppertrap_decoy_queue_overflow_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Decoy event queue overflowed"
+          description: "Events were discarded because the on-disk queue was full."

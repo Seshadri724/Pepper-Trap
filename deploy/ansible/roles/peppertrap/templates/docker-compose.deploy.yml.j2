@@ -1,0 +1,238 @@
+name: {{ peppertrap_compose_project }}
+
+services:
+  detector:
+    image: {{ peppertrap_image }}:{{ peppertrap_version }}
+    env_file: {{ peppertrap_dir }}/.env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/detector.log
+      PEPPERTRAP_DETECTOR_API_HOST: 0.0.0.0
+      PEPPERTRAP_DETECTOR_METRICS_HOST: 0.0.0.0
+    command: ["python", "-m", "services.detector"]
+    volumes:
+      - {{ peppertrap_dir }}/data/detector:/data
+      - {{ peppertrap_dir }}/logs:/var/log/peppertrap
+      - {{ peppertrap_dir }}/certs:/certs:ro
+      - {{ peppertrap_dir }}/backups:/backup
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8443:8443"
+      - "127.0.0.1:9100:9100"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    restart: unless-stopped
+
+  decoy:
+    image: {{ peppertrap_image }}:{{ peppertrap_version }}
+    env_file: {{ peppertrap_dir }}/.env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/decoy.log
+      PEPPERTRAP_DECOY_HTTP_HOST: 0.0.0.0
+      PEPPERTRAP_DECOY_METRICS_HOST: 0.0.0.0
+    command: ["python", "-m", "services.decoy"]
+    volumes:
+      - {{ peppertrap_dir }}/data/decoy:/data
+      - {{ peppertrap_dir }}/logs:/var/log/peppertrap
+      - {{ peppertrap_dir }}/certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8080:8080"
+    networks:
+      - peppertrap
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    depends_on:
+      detector:
+        condition: service_healthy
+    restart: unless-stopped
+
+  sender:
+    image: {{ peppertrap_image }}:{{ peppertrap_version }}
+    env_file: {{ peppertrap_dir }}/.env
+    environment:
+      PEPPERTRAP_LOG_FILE: /var/log/peppertrap/sender.log
+    command: ["python", "-m", "services.sender"]
+    volumes:
+      - {{ peppertrap_dir }}/logs:/var/log/peppertrap
+      - {{ peppertrap_dir }}/certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      peppertrap:
+        ipv4_address: 172.28.0.10
+    depends_on:
+      detector:
+        condition: service_healthy
+      decoy:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=14d
+      - --web.enable-lifecycle
+    volumes:
+      - {{ peppertrap_dir }}/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - {{ peppertrap_dir }}/monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - {{ peppertrap_dir }}/data/prometheus:/prometheus
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+  alertmanager:
+    profiles: ["monitoring"]
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - {{ peppertrap_dir }}/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - {{ peppertrap_dir }}/data/alertmanager:/alertmanager
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+  loki:
+    profiles: ["monitoring"]
+    image: grafana/loki:3.4.2
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - {{ peppertrap_dir }}/monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - {{ peppertrap_dir }}/data/loki:/loki
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:3100:3100"
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+  alloy:
+    profiles: ["monitoring"]
+    image: grafana/alloy:v1.7.2
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy
+    volumes:
+      - {{ peppertrap_dir }}/monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - {{ peppertrap_dir }}/logs:/var/log/peppertrap:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/alloy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: {{ peppertrap_grafana_admin_user }}
+      GF_SECURITY_ADMIN_PASSWORD: {{ peppertrap_grafana_admin_password }}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - {{ peppertrap_dir }}/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - {{ peppertrap_dir }}/data/grafana:/var/lib/grafana
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/log/grafana
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+  alert-sink:
+    profiles: ["monitoring"]
+    image: {{ peppertrap_image }}:{{ peppertrap_version }}
+    environment:
+      PEPPERTRAP_LOG_LEVEL: INFO
+    command: ["python", "-m", "scripts.alert_sink"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - peppertrap
+    restart: unless-stopped
+
+volumes: {}
+
+networks:
+  peppertrap:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

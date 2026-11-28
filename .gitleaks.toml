@@ -1,0 +1,22 @@
+title = "PepperTrap Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known fake values used only by tests and documentation"
+paths = [
+  '''tests/''',
+  '''\.env\.example$''',
+  '''deploy/ansible/vars/secrets\.example\.yml$''',
+  '''monitoring/''',
+  '''docs/''',
+  '''README\.md$''',
+]
+regexes = [
+  '''sender-token-0123456789abcdef''',
+  '''decoy-token-0123456789abcdef''',
+  '''pepper-pass''',
+  '''replace-with-''',
+  '''0000000000000000000000000000000000000000000000000000000000000000''',
+]

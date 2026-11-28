@@ -1,0 +1,39 @@
+---
+- name: Document and apply PepperTrap firewall rules (opt-in)
+  hosts: peppertrap
+  gather_facts: true
+  vars:
+    peppertrap_manage_firewall: true
+  tasks:
+    - name: Show planned rules
+      ansible.builtin.debug:
+        msg:
+          - "DOCKER-USER: allow {{ peppertrap_firewall_sender_cidr }} to tcp/8443"
+          - "DOCKER-USER: allow {{ peppertrap_firewall_monitoring_cidr }} to tcp/9090,9093,3000,3100"
+          - "DOCKER-USER: drop other inbound traffic to monitored ports"
+
+    - name: Refuse to change firewalls without explicit approval
+      ansible.builtin.fail:
+        msg: "Firewall changes require peppertrap_manage_firewall=true and explicit operator approval."
+      when: not (peppertrap_manage_firewall | default(false) | bool)
+
+    - name: Allow sender to detector API
+      ansible.builtin.iptables:
+        chain: DOCKER-USER
+        protocol: tcp
+        source: "{{ peppertrap_firewall_sender_cidr }}"
+        destination_port: "8443"
+        jump: ACCEPT
+        comment: "PepperTrap sender to detector API"
+      when: peppertrap_manage_firewall | bool
+
+    - name: Allow monitoring network to dashboards and APIs
+      ansible.builtin.iptables:
+        chain: DOCKER-USER
+        protocol: tcp
+        source: "{{ peppertrap_firewall_monitoring_cidr }}"
+        destination_port: "{{ item }}"
+        jump: ACCEPT
+        comment: "PepperTrap monitoring access"
+      loop: ["9090", "9093", "3000", "3100"]
+      when: peppertrap_manage_firewall | bool

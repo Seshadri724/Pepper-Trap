@@ -1,0 +1,48 @@
+---
+- name: Restore PepperTrap detector database
+  hosts: peppertrap
+  gather_facts: true
+  vars:
+    peppertrap_restore_source: "{{ restore_from | default('') }}"
+  tasks:
+    - name: Require restore source
+      ansible.builtin.fail:
+        msg: "Set restore_from=/path/to/detector.sqlite3"
+      when: peppertrap_restore_source | length == 0
+
+    - name: Require explicit approval
+      ansible.builtin.pause:
+        prompt: >-
+          Restore {{ peppertrap_restore_source }} into the detector database on
+          {{ inventory_hostname }}. Press Enter to continue or Ctrl+C to abort.
+      when: not (confirm_restore | default(false) | bool)
+
+    - name: Copy backup to target
+      ansible.builtin.copy:
+        src: "{{ peppertrap_restore_source }}"
+        dest: "{{ peppertrap_dir }}/backups/restore.sqlite3"
+        owner: peppertrap
+        group: peppertrap
+        mode: "0600"
+
+    - name: Stop detector
+      ansible.builtin.command:
+        cmd: docker compose stop detector
+        chdir: "{{ peppertrap_dir }}"
+      changed_when: false
+
+    - name: Restore database
+      ansible.builtin.command:
+        cmd: >-
+          docker compose run --rm --no-deps
+          detector python -m scripts.restore_db
+          /backup/restore.sqlite3
+          /data/detector.sqlite3
+        chdir: "{{ peppertrap_dir }}"
+      changed_when: true
+
+    - name: Start detector
+      ansible.builtin.command:
+        cmd: docker compose up -d detector
+        chdir: "{{ peppertrap_dir }}"
+      changed_when: false

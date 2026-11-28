@@ -1,0 +1,35 @@
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+local.file_match "peppertrap" {
+  path_targets = [{ "__path__" = "/var/log/peppertrap/*.log*" }]
+}
+
+discovery.relabel "peppertrap" {
+  targets = local.file_match.peppertrap.targets
+
+  rule {
+    source_labels = ["__path__"]
+    regex         = ".*/(?P<service>[^/]+)\\.log.*"
+    target_label  = "service"
+    replacement   = "$1"
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "peppertrap"
+  }
+}
+
+loki.source.file "peppertrap" {
+  targets    = discovery.relabel.peppertrap.output
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

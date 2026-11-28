@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Runtime data and generated secrets
+.env
+.env.*
+!.env.example
+data/
+logs/
+backups/
+secrets/
+certs/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.key
+*.crt
+*.pem
+*.log
+
+# Ansible secrets (never commit)
+deploy/ansible/vars/secrets.yml
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+docs/

@@ -1,0 +1,44 @@
+---
+- name: Back up PepperTrap detector database
+  hosts: peppertrap
+  gather_facts: true
+  vars:
+    peppertrap_backup_name: "detector-{{ ansible_date_time.iso8601_basic_short }}.sqlite3"
+  tasks:
+    - name: Create backup directory
+      ansible.builtin.file:
+        path: "{{ peppertrap_backup_dir }}"
+        state: directory
+        owner: peppertrap
+        group: peppertrap
+        mode: "0750"
+
+    - name: Back up detector database
+      ansible.builtin.command:
+        cmd: >-
+          docker compose exec -T detector
+          python -m scripts.backup_db
+          /data/detector.sqlite3
+          /backup/{{ peppertrap_backup_name }}
+        chdir: "{{ peppertrap_dir }}"
+      changed_when: true
+
+    - name: Copy backup to controller
+      ansible.builtin.fetch:
+        src: "{{ peppertrap_dir }}/backups/{{ peppertrap_backup_name }}"
+        dest: "backups/{{ peppertrap_backup_name }}"
+        flat: true
+      failed_when: false
+
+    - name: Remove backups older than retention period
+      ansible.builtin.find:
+        paths: "{{ peppertrap_backup_dir }}"
+        age: "{{ peppertrap_backup_retention_days }}d"
+        recurse: false
+      register: peppertrap_old_backups
+
+    - name: Delete expired backups
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ peppertrap_old_backups.files }}"

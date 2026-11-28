@@ -1,0 +1,1 @@
+"""PepperTrap tests."""

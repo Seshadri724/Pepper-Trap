@@ -1,0 +1,20 @@
+peppertrap_dir: /opt/peppertrap
+peppertrap_compose_project: peppertrap
+peppertrap_image: ghcr.io/OWNER/peppertrap
+peppertrap_version: "{{ lookup('env', 'PEPPERTRAP_VERSION') | default('latest', true) }}"
+peppertrap_previous_version_file: "{{ peppertrap_dir }}/state/previous_version"
+peppertrap_current_version_file: "{{ peppertrap_dir }}/state/current_version"
+
+peppertrap_certs_src: "{{ playbook_dir }}/../../certs"
+peppertrap_manage_firewall: false
+peppertrap_firewall_sender_cidr: 192.0.2.10/32
+peppertrap_firewall_monitoring_cidr: 192.0.2.0/24
+
+peppertrap_backup_dir: /var/backups/peppertrap
+peppertrap_backup_retention_days: 14
+
+peppertrap_health_retries: 30
+peppertrap_health_delay: 2
+
+peppertrap_grafana_admin_user: admin
+peppertrap_grafana_admin_password: "{{ lookup('env', 'PEPPERTRAP_GRAFANA_ADMIN_PASSWORD') | default('change-me', true) }}"
