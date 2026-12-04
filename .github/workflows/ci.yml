@@ -111,6 +111,9 @@ jobs:
         run: docker compose --profile demo run --rm demo
       - name: Check detector alerts
         run: docker compose exec -T detector python -m services.detector.cli list --status active
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color || true
       - name: Stop stack
         if: always()
         run: docker compose down -v

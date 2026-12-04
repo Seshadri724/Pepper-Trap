@@ -164,8 +164,10 @@ def _generate_certs(directory: Path) -> None:
             encryption_algorithm=serialization.NoEncryption(),
         )
     )
+    # Demo-only key bind-mounted via ./certs:/certs:ro and read by container UID 10001;
+    # production Ansible deployments use chown 10001:10001 with mode 0600 instead.
     with contextlib.suppress(OSError):
-        os.chmod(key_path, 0o600)
+        os.chmod(key_path, 0o644)
 
 
 def _build_values(existing: dict[str, str], *, force: bool) -> dict[str, str]:
@@ -275,8 +277,13 @@ def main(argv: list[str] | None = None) -> int:
     for directory in (CERTS_DIR, DATA_DIR, LOGS_DIR, BACKUPS_DIR):
         directory.mkdir(parents=True, exist_ok=True)
 
+    key_path = CERTS_DIR / "detector.key"
     if args.force or not (CERTS_DIR / "detector.crt").is_file():
         _generate_certs(CERTS_DIR)
+    elif key_path.is_file():
+        # Demo-only key bind-mounted via ./certs:/certs:ro and read by container UID 10001.
+        with contextlib.suppress(OSError):
+            os.chmod(key_path, 0o644)
 
     _write_env(ENV_PATH, values)
     print("Generated .env, certs/ and local data directories.")

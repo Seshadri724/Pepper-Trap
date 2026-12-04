@@ -10,7 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN groupadd --gid "${PEPPERTRAP_GID}" peppertrap \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid "${PEPPERTRAP_GID}" peppertrap \
     && useradd --uid "${PEPPERTRAP_UID}" --gid "${PEPPERTRAP_GID}" \
        --create-home --shell /usr/sbin/nologin peppertrap
 
