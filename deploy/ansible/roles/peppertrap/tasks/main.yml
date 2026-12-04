@@ -7,9 +7,17 @@
   ansible.builtin.command: docker compose version
   changed_when: false
 
+- name: Create peppertrap system group
+  ansible.builtin.group:
+    name: peppertrap
+    gid: 10001
+    system: true
+
 - name: Create peppertrap system user
   ansible.builtin.user:
     name: peppertrap
+    uid: 10001
+    group: peppertrap
     system: true
     create_home: false
     shell: /usr/sbin/nologin
@@ -25,16 +33,38 @@
     - "{{ peppertrap_dir }}"
     - "{{ peppertrap_dir }}/data"
     - "{{ peppertrap_dir }}/data/detector"
+    - "{{ peppertrap_dir }}/data/sender"
     - "{{ peppertrap_dir }}/data/decoy"
-    - "{{ peppertrap_dir }}/data/prometheus"
-    - "{{ peppertrap_dir }}/data/alertmanager"
     - "{{ peppertrap_dir }}/data/loki"
-    - "{{ peppertrap_dir }}/data/grafana"
     - "{{ peppertrap_dir }}/logs"
     - "{{ peppertrap_dir }}/certs"
     - "{{ peppertrap_dir }}/state"
-    - "{{ peppertrap_dir }}/monitoring"
     - "{{ peppertrap_dir }}/backups"
+
+- name: Create monitoring directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ peppertrap_dir }}/monitoring"
+      owner: peppertrap
+      group: peppertrap
+      mode: "0755"
+    - path: "{{ peppertrap_dir }}/data/prometheus"
+      owner: "65534"
+      group: "65534"
+      mode: "0750"
+    - path: "{{ peppertrap_dir }}/data/alertmanager"
+      owner: "65534"
+      group: "65534"
+      mode: "0750"
+    - path: "{{ peppertrap_dir }}/data/grafana"
+      owner: "472"
+      group: "472"
+      mode: "0750"
 
 - name: Copy TLS certificates
   ansible.builtin.copy:
@@ -75,7 +105,8 @@
     dest: "{{ peppertrap_dir }}/monitoring/"
     owner: peppertrap
     group: peppertrap
-    mode: preserve
+    directory_mode: "0755"
+    mode: "0644"
 
 - name: Read current version
   ansible.builtin.slurp:
@@ -91,31 +122,13 @@
          if (peppertrap_current_version_raw.rc is defined and peppertrap_current_version_raw.rc == 0)
          else '' }}
 
-- name: Save previous version
-  ansible.builtin.copy:
-    content: "{{ peppertrap_current_version }}\n"
-    dest: "{{ peppertrap_previous_version_file }}"
-    owner: peppertrap
-    group: peppertrap
-    mode: "0644"
-  when:
-    - peppertrap_current_version | length > 0
-    - peppertrap_current_version != peppertrap_version
-    - not (peppertrap_skip_version_update | default(false) | bool)
-
-- name: Write current version
-  ansible.builtin.copy:
-    content: "{{ peppertrap_version }}\n"
-    dest: "{{ peppertrap_current_version_file }}"
-    owner: peppertrap
-    group: peppertrap
-    mode: "0644"
-  when: not (peppertrap_skip_version_update | default(false) | bool)
-
 - block:
     - name: Pull images
       ansible.builtin.command:
-        cmd: docker compose pull
+        cmd: >-
+          docker compose
+          {% if peppertrap_compose_profiles | default([]) | length > 0 %}{% for profile in peppertrap_compose_profiles %}--profile {{ profile }} {% endfor %}{% endif %}
+          pull
         chdir: "{{ peppertrap_dir }}"
       environment:
         PEPPERTRAP_IMAGE: "{{ peppertrap_image }}"
@@ -158,6 +171,27 @@
       delay: "{{ peppertrap_health_delay }}"
       until: peppertrap_decoy_health.status == 200
 
+    - name: Save previous version
+      ansible.builtin.copy:
+        content: "{{ peppertrap_current_version }}\n"
+        dest: "{{ peppertrap_previous_version_file }}"
+        owner: peppertrap
+        group: peppertrap
+        mode: "0644"
+      when:
+        - peppertrap_current_version | length > 0
+        - peppertrap_current_version != peppertrap_version
+        - not (peppertrap_skip_version_update | default(false) | bool)
+
+    - name: Write current version
+      ansible.builtin.copy:
+        content: "{{ peppertrap_version }}\n"
+        dest: "{{ peppertrap_current_version_file }}"
+        owner: peppertrap
+        group: peppertrap
+        mode: "0644"
+      when: not (peppertrap_skip_version_update | default(false) | bool)
+
     - name: Deployment succeeded
       ansible.builtin.debug:
         msg: "PepperTrap {{ peppertrap_version }} is healthy."
@@ -173,9 +207,11 @@
     - name: Set previous version fact
       ansible.builtin.set_fact:
         peppertrap_rollback_version: >-
-          {{ (peppertrap_previous_version_raw.content | b64decode | trim)
-             if (peppertrap_previous_version_raw.rc is defined and peppertrap_previous_version_raw.rc == 0)
-             else '' }}
+          {{ peppertrap_current_version
+             if (peppertrap_current_version | default('') | length > 0 and peppertrap_current_version != peppertrap_version)
+             else ((peppertrap_previous_version_raw.content | b64decode | trim)
+                   if (peppertrap_previous_version_raw.rc is defined and peppertrap_previous_version_raw.rc == 0)
+                   else '') }}
 
     - name: Fail if no previous version exists
       ansible.builtin.fail:
@@ -204,6 +240,15 @@
       retries: "{{ peppertrap_health_retries }}"
       delay: "{{ peppertrap_health_delay }}"
       until: peppertrap_detector_health_after.status == 200
+
+    - name: Wait for decoy health after rollback
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:8080/healthz"
+        status_code: 200
+      register: peppertrap_decoy_health_after
+      retries: "{{ peppertrap_health_retries }}"
+      delay: "{{ peppertrap_health_delay }}"
+      until: peppertrap_decoy_health_after.status == 200
 
     - name: Report rollback
       ansible.builtin.fail:

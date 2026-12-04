@@ -23,16 +23,33 @@
         chdir: "{{ peppertrap_dir }}"
       changed_when: true
 
+    - name: Archive backup in backup directory
+      ansible.builtin.copy:
+        src: "{{ peppertrap_dir }}/backups/{{ peppertrap_backup_name }}"
+        dest: "{{ peppertrap_backup_dir }}/{{ peppertrap_backup_name }}"
+        remote_src: true
+        owner: peppertrap
+        group: peppertrap
+        mode: "0600"
+
+    - name: Remove temporary container backup file
+      ansible.builtin.file:
+        path: "{{ peppertrap_dir }}/backups/{{ peppertrap_backup_name }}"
+        state: absent
+
     - name: Copy backup to controller
       ansible.builtin.fetch:
-        src: "{{ peppertrap_dir }}/backups/{{ peppertrap_backup_name }}"
+        src: "{{ peppertrap_backup_dir }}/{{ peppertrap_backup_name }}"
         dest: "backups/{{ peppertrap_backup_name }}"
         flat: true
       failed_when: false
 
     - name: Remove backups older than retention period
       ansible.builtin.find:
-        paths: "{{ peppertrap_backup_dir }}"
+        paths:
+          - "{{ peppertrap_backup_dir }}"
+          - "{{ peppertrap_dir }}/backups"
+        patterns: "detector-*.sqlite3"
         age: "{{ peppertrap_backup_retention_days }}d"
         recurse: false
       register: peppertrap_old_backups

@@ -1,6 +1,6 @@
 peppertrap_dir: /opt/peppertrap
 peppertrap_compose_project: peppertrap
-peppertrap_image: ghcr.io/OWNER/peppertrap
+peppertrap_image: ghcr.io/seshadri724/peppertrap
 peppertrap_version: "{{ lookup('env', 'PEPPERTRAP_VERSION') | default('latest', true) }}"
 peppertrap_previous_version_file: "{{ peppertrap_dir }}/state/previous_version"
 peppertrap_current_version_file: "{{ peppertrap_dir }}/state/current_version"

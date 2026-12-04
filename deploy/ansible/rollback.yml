@@ -25,6 +25,19 @@
       ansible.builtin.set_fact:
         peppertrap_version: "{{ peppertrap_previous_version_raw.content | b64decode | trim }}"
 
+    - name: Ensure previous version is not empty
+      ansible.builtin.fail:
+        msg: "No previous version found in {{ peppertrap_previous_version_file }}."
+      when: peppertrap_version | length == 0
+
     - name: Run deployment role
       ansible.builtin.include_role:
         name: peppertrap
+
+    - name: Update current version after rollback
+      ansible.builtin.copy:
+        content: "{{ peppertrap_version }}\n"
+        dest: "{{ peppertrap_current_version_file }}"
+        owner: peppertrap
+        group: peppertrap
+        mode: "0644"

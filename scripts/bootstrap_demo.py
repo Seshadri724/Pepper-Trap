@@ -262,6 +262,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="replace existing .env and certificates with new values",
     )
+    parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="Run without interactive prompts (default behavior).",
+    )
     args = parser.parse_args(argv)
 
     existing = _read_env(ENV_PATH)
